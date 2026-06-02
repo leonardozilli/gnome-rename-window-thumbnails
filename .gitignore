@@ -1,0 +1,3 @@
+*.zip
+lint/
+node_modules/
