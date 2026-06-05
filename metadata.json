@@ -1,7 +1,7 @@
 {
   "uuid": "rename-window-thumbnails@leonardozilli.it",
   "name": "Rename Window Thumbnails",
-  "description": "Rename the thumbnails of the windows in the Activities overview",
+  "description": "Rename the window thumbnails in the Activities overview",
   "url": "https://github.com/leonardozilli/gnome-rename-window-thumbnails",
   "shell-version": ["49"]
 }

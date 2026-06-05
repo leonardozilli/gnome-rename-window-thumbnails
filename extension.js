@@ -10,48 +10,30 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 export default class EditableWindowTitlesExtension extends Extension {
     enable() {
         this._customTitles = new Map();
-        this._previewSignals = new Map();
-        this._wsSignals = new Map();
+        this._connectedPreviews = new Set();
+        this._connectedWorkspaces = new Set();
         this._activeEditor = null;
-        this._overviewSignals = [];
-        this._displaySignals = [];
         this._syncTimeout = null;
 
-        this._overviewSignals.push([
-            Main.overview,
-            Main.overview.connect('showing', () => {
-                this._syncPreviews();
-            }),
-        ]);
-
-        this._overviewSignals.push([
-            Main.overview,
-            Main.overview.connect('hidden', () => {
+        Main.overview.connectObject(
+            'showing', () => this._syncPreviews(),
+            'hidden', () => {
                 this._cancelEditor();
                 this._disconnectAllPreviews();
-            }),
-        ]);
+            },
+            this);
 
-        const wsManager = global.workspace_manager;
+        global.workspace_manager.connectObject(
+            'workspace-added', () => this._connectWorkspaceSignals(),
+            'workspace-removed', () => this._connectWorkspaceSignals(),
+            this);
 
-        this._displaySignals.push([
-            wsManager,
-            wsManager.connect('workspace-added', () => this._connectWorkspaceSignals()),
-        ]);
-
-        this._displaySignals.push([
-            wsManager,
-            wsManager.connect('workspace-removed', () => this._connectWorkspaceSignals()),
-        ]);
-
-        const display = global.display;
-        this._displaySignals.push([
-            display,
-            display.connect('window-entered-monitor', (_dpy, _monitorIndex, _metaWindow) => {
+        global.display.connectObject(
+            'window-entered-monitor', () => {
                 // sync once the actor is likely ready (150ms), then again after 400ms as a fallback
                 this._scheduleSync(150, 400);
-            }),
-        ]);
+            },
+            this);
 
         this._connectWorkspaceSignals();
         this._syncPreviews();
@@ -67,14 +49,15 @@ export default class EditableWindowTitlesExtension extends Extension {
             this._syncTimeout = null;
         }
 
-        this._disconnectSignals(this._overviewSignals);
-        this._disconnectSignals(this._displaySignals);
-        this._disconnectSignals(this._wsSignals);
+        Main.overview.disconnectObject(this);
+        global.workspace_manager.disconnectObject(this);
+        global.display.disconnectObject(this);
 
-        this._overviewSignals = [];
-        this._displaySignals = [];
-        this._wsSignals = null;
-        this._previewSignals = null;
+        for (const ws of this._connectedWorkspaces)
+            ws.disconnectObject(this);
+
+        this._connectedWorkspaces = null;
+        this._connectedPreviews = null;
         this._activeEditor = null;
         this._customTitles = null;
     }
@@ -99,19 +82,6 @@ export default class EditableWindowTitlesExtension extends Extension {
         });
     }
 
-    _safeDisconnect(obj, id) {
-        try {
-            obj.disconnect(id);
-        } catch {
-            // actor may already be finalized
-        }
-    }
-
-    _disconnectSignals(signals) {
-        for (const [obj, id] of signals ?? [])
-            this._safeDisconnect(obj, id);
-    }
-
     _connectWorkspaceSignals() {
         const wsManager = global.workspace_manager;
         const n = wsManager.get_n_workspaces();
@@ -121,26 +91,26 @@ export default class EditableWindowTitlesExtension extends Extension {
             current.add(wsManager.get_workspace_by_index(i));
 
         // disconnect signals for workspaces that no longer exist
-        for (const [ws, id] of this._wsSignals) {
+        for (const ws of this._connectedWorkspaces) {
             if (!current.has(ws)) {
-                this._safeDisconnect(ws, id);
-                this._wsSignals.delete(ws);
+                ws.disconnectObject(this);
+                this._connectedWorkspaces.delete(ws);
             }
         }
 
         for (const ws of current) {
-            if (!ws || this._wsSignals.has(ws))
+            if (!ws || this._connectedWorkspaces.has(ws))
                 continue;
 
-            const id = ws.connect('window-added', (_ws, metaWindow) => {
+            ws.connectObject('window-added', (_ws, metaWindow) => {
                 const seq = metaWindow.get_stable_sequence();
                 if (!this._customTitles.has(seq))
                     return;
 
                 this._scheduleSync(150);
-            });
+            }, this);
 
-            this._wsSignals.set(ws, id);
+            this._connectedWorkspaces.add(ws);
         }
     }
 
@@ -275,7 +245,7 @@ export default class EditableWindowTitlesExtension extends Extension {
         const alive = new Set(previews);
 
         // remove stale previews
-        for (const preview of this._previewSignals.keys()) {
+        for (const preview of [...this._connectedPreviews]) {
             if (!alive.has(preview))
                 this._disconnectPreview(preview);
         }
@@ -291,14 +261,11 @@ export default class EditableWindowTitlesExtension extends Extension {
             // re-apply in case the title changed while hidden
             this._applyCustomTitle(preview);
 
-            if (this._previewSignals.has(preview))
+            if (this._connectedPreviews.has(preview))
                 continue;
 
-            const signals = [];
-
-            signals.push([
-                preview,
-                preview.connect('button-press-event', (_actor, event) => {
+            preview.connectObject(
+                'button-press-event', (_actor, event) => {
                     const state = event?.get_state?.() ?? 0;
                     const ctrl = Clutter.ModifierType.CONTROL_MASK;
 
@@ -308,24 +275,16 @@ export default class EditableWindowTitlesExtension extends Extension {
                     }
 
                     return Clutter.EVENT_PROPAGATE;
-                }),
-            ]);
+                },
+                'destroy', () => this._disconnectPreview(preview),
+                this);
 
-            signals.push([
-                preview,
-                preview.connect('destroy', () => {
-                    this._disconnectPreview(preview);
-                }),
-            ]);
+            // owned by the preview, so it auto-disconnects on preview destroy
+            preview.metaWindow.connectObject(
+                'notify::title', () => this._applyCustomTitle(preview),
+                preview);
 
-            signals.push([
-                preview.metaWindow,
-                preview.metaWindow.connect('notify::title', () => {
-                    this._applyCustomTitle(preview);
-                }),
-            ]);
-
-            this._previewSignals.set(preview, signals);
+            this._connectedPreviews.add(preview);
         }
     }
 
@@ -333,16 +292,15 @@ export default class EditableWindowTitlesExtension extends Extension {
         if (this._activeEditor?.preview === preview)
             this._cancelEditor();
 
-        const signals = this._previewSignals.get(preview);
-        if (!signals)
+        if (!this._connectedPreviews.delete(preview))
             return;
 
-        this._disconnectSignals(signals);
-        this._previewSignals.delete(preview);
+        preview.disconnectObject(this);
+        preview.metaWindow.disconnectObject(preview);
     }
 
     _disconnectAllPreviews() {
-        for (const preview of [...this._previewSignals.keys()])
+        for (const preview of [...this._connectedPreviews])
             this._disconnectPreview(preview);
     }
 
@@ -368,14 +326,10 @@ export default class EditableWindowTitlesExtension extends Extension {
         entry.set_position(x, y + yOffset);
 
         // ensure the inner ClutterText isn't clipped
-        try {
-            const clutterText = entry.get_clutter_text();
-            clutterText.set_line_wrap(false);
-            clutterText.set_ellipsize(0);
-            clutterText.y_align = Clutter.ActorAlign.CENTER;
-        } catch {
-            // styling is non-fatal
-        }
+        const clutterText = entry.get_clutter_text();
+        clutterText.set_line_wrap(false);
+        clutterText.set_ellipsize(0);
+        clutterText.y_align = Clutter.ActorAlign.CENTER;
 
         return entry;
     }
@@ -392,14 +346,7 @@ export default class EditableWindowTitlesExtension extends Extension {
 
         this._cancelEditor();
 
-        let x = 0;
-        let y = 0;
-
-        try {
-            [x, y] = label.get_transformed_position();
-        } catch {
-            // position unavailable
-        }
+        const [x, y] = label.get_transformed_position();
 
         if (!Number.isFinite(x) || !Number.isFinite(y))
             return;
@@ -419,25 +366,13 @@ export default class EditableWindowTitlesExtension extends Extension {
         entry.grab_key_focus();
 
         const clutterText = entry.get_clutter_text();
-
-        try {
-            clutterText.set_selection(0, -1);
-        } catch {
-            // selection unavailable
-        }
-
-        const signals = [];
+        clutterText.set_selection(0, -1);
 
         const commit = () => {
             if (this._activeEditor?.entry !== entry)
                 return;
 
-            try {
-                this._saveCustomTitle(metaWindow, entry.get_text());
-            } catch {
-                // ignore read/save failures on a dying entry
-            }
-
+            this._saveCustomTitle(metaWindow, entry.get_text());
             this._applyCustomTitle(preview);
             this._cancelEditor();
         };
@@ -449,19 +384,12 @@ export default class EditableWindowTitlesExtension extends Extension {
             this._cancelEditor();
         };
 
-        signals.push([
-            clutterText,
-            clutterText.connect('activate', commit),
-        ]);
+        // owned by the entry, so destroying it auto-disconnects everything
+        clutterText.connectObject('activate', commit, entry);
 
-        signals.push([
-            entry,
-            entry.connect('key-focus-out', commit),
-        ]);
-
-        signals.push([
-            entry,
-            entry.connect('key-press-event', (_actor, event) => {
+        entry.connectObject(
+            'key-focus-out', commit,
+            'key-press-event', (_actor, event) => {
                 const sym = event.get_key_symbol();
 
                 if (sym === Clutter.KEY_Escape) {
@@ -478,19 +406,15 @@ export default class EditableWindowTitlesExtension extends Extension {
                 }
 
                 return Clutter.EVENT_PROPAGATE;
-            }),
-        ]);
+            },
+            entry);
 
-        signals.push([
-            preview,
-            preview.connect('destroy', cancel),
-        ]);
+        preview.connectObject('destroy', cancel, entry);
 
         this._activeEditor = {
             entry,
             label,
             preview,
-            signals,
         };
     }
 
@@ -501,20 +425,8 @@ export default class EditableWindowTitlesExtension extends Extension {
 
         this._activeEditor = null;
 
-        this._disconnectSignals(editor.signals);
-
-        try {
-            editor.label.opacity = 255;
-        } catch {
-            // label already gone
-        }
-
-        try {
-            if (editor.entry.get_parent?.() && this._isAlive(editor.entry))
-                editor.entry.destroy();
-        } catch {
-            // entry already destroyed
-        }
+        editor.label.opacity = 255;
+        editor.entry.destroy();
     }
 
     // #endregion
