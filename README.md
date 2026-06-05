@@ -2,9 +2,19 @@
 
 ![Screenshot](.github/images/screenshot.png)
 
+<p align="center">
+  <a href="https://extensions.gnome.org/extension/10079/rename-window-thumbnails/">
+    <img alt="Get it on GNOME Extensions" width="228" src="https://raw.githubusercontent.com/andyholmes/gnome-shell-extensions-badge/master/get-it-on-ego.svg?sanitize=true"/>
+  </a>
+</p>
+
 A GNOME Shell extension that allows to edit the titles of the window thumbnails in the Activities Overview.
 
 ## Installation
+
+Install it from [GNOME Extensions](https://extensions.gnome.org/extension/10079/rename-window-thumbnails/).
+
+### Manual installation
 
 1. Download the zip from the [latest release](https://github.com/leonardozilli/gnome-rename-window-thumbnails/releases/latest) and extract it
 2. Move the folder into `~/.local/share/gnome-shell/extensions/`
