@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.rename-window-thumbnails"
+          path="/org/gnome/shell/extensions/rename-window-thumbnails/">
+    <key name="custom-titles" type="a{ss}">
+      <default>{}</default>
+      <summary>Custom window thumbnail titles</summary>
+      <description>
+        Dictionary mapping a window's stable sequence number to its custom title. Used to persist custom titles across sessions lock/unlock or the extension disable/enable within a running session.
+      </description>
+    </key>
+  </schema>
+</schemalist>

@@ -3,5 +3,6 @@
   "name": "Rename Window Thumbnails",
   "description": "Rename the window thumbnails in the Activities overview",
   "url": "https://github.com/leonardozilli/gnome-rename-window-thumbnails",
+  "settings-schema": "org.gnome.shell.extensions.rename-window-thumbnails",
   "shell-version": ["49"]
 }

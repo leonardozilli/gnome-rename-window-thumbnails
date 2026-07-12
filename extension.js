@@ -9,7 +9,8 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 export default class EditableWindowTitlesExtension extends Extension {
     enable() {
-        this._customTitles = new Map();
+        this._settings = this.getSettings();
+        this._customTitles = this._loadTitles();
         this._connectedPreviews = new Set();
         this._connectedWorkspaces = new Set();
         this._activeEditor = null;
@@ -60,6 +61,7 @@ export default class EditableWindowTitlesExtension extends Extension {
         this._connectedPreviews = null;
         this._activeEditor = null;
         this._customTitles = null;
+        this._settings = null;
     }
 
     // #region Signal Management
@@ -210,6 +212,35 @@ export default class EditableWindowTitlesExtension extends Extension {
 
     // #region Store Custom Titles
 
+    _loadTitles() {
+        const titles = new Map();
+
+        const stored = this._settings.get_value('custom-titles').deepUnpack();
+
+        const liveSeqs = new Set(
+            global.display.list_all_windows().map(w => w.get_stable_sequence()));
+
+        for (const [k, v] of Object.entries(stored)) {
+            const seq = Number(k);
+            if (Number.isInteger(seq) && liveSeqs.has(seq))
+                titles.set(seq, v);
+        }
+
+        // persist the pruned result so stale keys don't accumulate
+        this._storeTitles(titles);
+
+        return titles;
+    }
+
+    _storeTitles(titles) {
+        const obj = {};
+        for (const [k, v] of titles)
+            obj[k] = v;
+
+        this._settings.set_value(
+            'custom-titles', new GLib.Variant('a{ss}', obj));
+    }
+
     _applyCustomTitle(preview) {
         const metaWindow = preview?.metaWindow;
         const label = this._getTitleLabel(preview);
@@ -232,6 +263,8 @@ export default class EditableWindowTitlesExtension extends Extension {
             this._customTitles.set(key, trimmed);
         else
             this._customTitles.delete(key);
+
+        this._storeTitles(this._customTitles);
     }
 
     // #endregion

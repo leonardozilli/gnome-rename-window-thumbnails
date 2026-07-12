@@ -18,7 +18,11 @@ Install it from [GNOME Extensions](https://extensions.gnome.org/extension/10079/
 
 1. Download the zip from the [latest release](https://github.com/leonardozilli/gnome-rename-window-thumbnails/releases/latest) and extract it
 2. Move the folder into `~/.local/share/gnome-shell/extensions/`
-3. Restart GNOME Shell (log out and back in) and enable the extension in the Extensions app
+3. Compile the settings schema:
+   ```sh
+   glib-compile-schemas ~/.local/share/gnome-shell/extensions/rename-window-thumbnails@leonardozilli.it/schemas/
+   ```
+4. Restart GNOME Shell (log out and back in) and enable the extension in the Extensions app
 
 ## Usage
 
